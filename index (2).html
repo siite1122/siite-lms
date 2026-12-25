@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SIITE LMS</title>
+<meta name="claude:search" content="A learning management system for SIITE with a side menu of student modules, notices, class content and an admin page for payments. Runs as a sample demo until configured.">
+<style>
+:root{color-scheme:light;--blue:#14558f;--soft:#dcecfa;--bg:#f6f9fd;--card:#fff;--ink:#17222f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--soft:#1d3552;--bg:#0e1520;--card:#172232;--ink:#e6eef8}}
+:root[data-theme=dark]{color-scheme:dark;--soft:#1d3552;--bg:#0e1520;--card:#172232;--ink:#e6eef8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--blue);color:#fff;padding:14px}
+h1{margin:0;font-size:1.4rem}
+#app{display:flex;gap:10px;padding:10px;align-items:flex-start}
+nav{width:240px;flex:none;background:var(--card);border-radius:14px;padding:8px;box-shadow:0 2px 10px #0002}
+nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;color:var(--ink);border:0;border-radius:10px;padding:8px;margin:0 0 2px}
+nav button:hover{background:var(--soft)}
+nav button[aria-current=page]{background:var(--blue);color:#fff}
+nav .i{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:9px;background:var(--soft);font-size:18px}
+nav button[aria-current=page] .i{background:#fff}
+main{flex:1;min-width:0;overflow-wrap:anywhere}
+article,section{background:var(--card);border-radius:8px;padding:12px;margin-bottom:8px}
+button,input,select{font:inherit;padding:8px 10px;border-radius:5px;border:1px solid #89a;max-width:100%;margin:0 4px 4px 0;cursor:pointer}
+input,select{cursor:auto;display:block;width:100%}
+.b{background:var(--blue);color:#fff}
+@media(max-width:640px){#app{flex-direction:column;align-items:stretch}nav{width:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}nav button{flex-direction:column;justify-content:flex-start;text-align:center;gap:4px;font-size:12px;line-height:1.25;margin:0;padding:8px 2px}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>SIITE</h1>Synergy Institute of Information Technology and English</header>
+<p id="msg" role="status" style="padding:0 12px"></p>
+<section id="auth" hidden style="max-width:420px;margin:auto">
+  <h2>Student login</h2>
+  <input id="name" placeholder="Full name (new students only)">
+  <input id="email" type="email" placeholder="Email">
+  <input id="pass" type="password" placeholder="Password (6+ characters)">
+  <button class="b" id="login">Log in</button><button class="b" id="register">Create account</button>
+</section>
+<div id="app" hidden><nav id="nav"></nav><main id="view"></main></div>
+<script type="module">
+// PASTE YOUR CONFIG from Firebase > Project settings > Your apps
+const firebaseConfig = {
+  apiKey: "AIzaSyCYykpNRFRNSNvHCs7VX2kJDP8rLzLrKeg",
+  authDomain: "my-first-app-7c6f2.firebaseapp.com",
+  projectId: "my-first-app-7c6f2",
+  storageBucket: "my-first-app-7c6f2.firebasestorage.app",
+  messagingSenderId: "124344430569",
+  appId: "1:124344430569:web:aa17271c4ed1d8b9872578"
+};
+const demo = firebaseConfig.apiKey === "PASTE_HERE";
+const LOCKED = ["Course Modules","Course Materials"];
+const MENU = ["Student Digital ID","Student Profile","Student Payment","Library Books","Graduation","Memberships","Exams","Assignments","Results","Course Modules","Course Materials","Penalty / Other Payment","Course Guidelines","Letters","Notice Board","Message","Call Center","Lecture Evaluation","Vacancies"];
+const ICONS = ["🪪","👤","💳","📚","🎓","⭐","📝","✏️","🏆","🎬","📂","🧾","🧭","✉️","📌","💬","📞","🗳️","💼"];
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => Object.assign(document.createElement(tag), {textContent: text ?? "", className: cls || ""});
+const say = t => $("msg").textContent = t;
+const run = fn => async () => { say(""); try { await fn(); } catch (e) { say("Could not do that: " + e.message); } };
+const button = (text, fn) => { const b = el("button", text, "b"); b.onclick = run(fn); return b; };
+const field = hint => Object.assign(el("input"), {placeholder: hint});
+
+let me, isAdmin = false, page = "Notice Board", stops = [], api;
+const stop = () => { stops.forEach(s => s()); stops = []; };
+
+function start() {
+  $("auth").hidden = true; $("app").hidden = false;
+  $("nav").replaceChildren(...[...MENU, ...(isAdmin ? ["Students (admin)"] : [])].map(n => {
+    const b = el("button");
+    const icon = el("span", ICONS[MENU.indexOf(n)] || "⚙️", "i");
+    icon.setAttribute("aria-hidden", "true");
+    b.append(icon, el("span", n));
+    b.onclick = () => { page = n; start(); $("view").scrollIntoView(); };
+    if (n === page) b.setAttribute("aria-current", "page");
+    return b;
+  }), button(demo ? (isAdmin ? "Student view" : "Admin view") : "Log out", () => api.out()));
+  show();
+}
+
+function show() {
+  stop();
+  const v = $("view"); v.replaceChildren(el("h2", page));
+  if (page === "Student Profile" || page === "Student Digital ID") {
+    const a = el("article");
+    a.append(el("h3", me.name), el("p", me.email), el("p", "Student ID: SIITE-" + me.id.slice(0, 6).toUpperCase()));
+    return v.append(a);
+  }
+  if (page === "Student Payment") return v.append(el("article", me.paid ? "Course fee: paid. Videos and materials are open." : "Course fee: not paid. Please pay at the SIITE office."));
+  if (page === "Students (admin)") {
+    const box = el("div"); v.append(box);
+    return stops.push(api.students(list => box.replaceChildren(el("p", `${list.length} students`), ...list.map(s => {
+      const a = el("article", `${s.name} (${s.email}) `);
+      a.append(button(s.paid ? "Paid ✓" : "Mark paid", () => api.setPaid(s)));
+      return a;
+    }))));
+  }
+  if (!isAdmin && !me.paid && LOCKED.includes(page)) return v.append(el("article", "Locked. Please pay your course fee to open this."));
+  const box = el("div"); v.append(box);
+  if (isAdmin) {
+    const f = el("section"), t = field("Title"), d = field("Details"), l = field("Link: YouTube, Drive, etc. (optional)"), to = field("Student email (empty = everyone)");
+    f.append(t, d, l, to, button("Add", async () => {
+      if (!t.value.trim()) throw new Error("Type a title.");
+      if (l.value && !l.value.startsWith("https://")) throw new Error("The link must start with https://");
+      await api.add({section: page, title: t.value.trim(), text: d.value, link: l.value, email: to.value.trim().toLowerCase()});
+      t.value = d.value = l.value = to.value = "";
+    }));
+    v.append(f);
+  }
+  stops.push(api.posts(page, list => {
+    box.replaceChildren(...(list.length ? list : [{title: "No records yet."}]).map(p => {
+      const a = el("article");
+      a.append(el("b", p.title), el("div", p.text));
+      if (p.link?.startsWith("https://")) a.append(Object.assign(el("a", "Open"), {href: p.link, target: "_blank", rel: "noopener"}));
+      if (isAdmin && p.id) a.append(document.createElement("br"), button("Delete", () => api.del(p)));
+      return a;
+    }));
+  }));
+}
+
+if (demo) {
+  const student = {id: "demo01", name: "Sample Student", email: "student@example.com", paid: false};
+  let posts = [{id: "1", section: "Notice Board", title: "Welcome to SIITE", text: "This is sample data."},
+    {id: "2", section: "Course Modules", title: "Introduction to computers", text: "Sample lesson"}];
+  api = {
+    posts: (s, cb) => { cb(posts.filter(p => p.section === s && (isAdmin || !p.email || p.email === student.email))); return () => {}; },
+    students: cb => { cb([student]); return () => {}; },
+    add: p => { posts.push({...p, id: String(Date.now())}); show(); },
+    del: p => { posts = posts.filter(x => x.id !== p.id); show(); },
+    setPaid: s => { s.paid = !s.paid; show(); },
+    out: () => { isAdmin = !isAdmin; page = "Notice Board"; start(); }
+  };
+  me = student; say("Demo: sample data. Changes are lost on reload."); start();
+} else run(async () => {
+  const base = "https://www.gstatic.com/firebasejs/10.12.2/firebase-";
+  const [A, U, F] = await Promise.all(["app","auth","firestore"].map(n => import(base + n + ".js")));
+  const app = A.initializeApp(firebaseConfig), auth = U.getAuth(app), db = F.getFirestore(app);
+  const fail = e => say(e.message);
+  const rows = s => s.docs.map(d => ({id: d.id, ...d.data()}));
+  api = {
+    posts: (section, cb) => {
+      const got = {}, col = F.collection(db, "posts");
+      const emit = () => cb(Object.values(got).flat().sort((a, b) => b.at - a.at));
+      const queries = isAdmin ? [F.query(col, F.where("section","==",section))]
+        : ["", me.email].map(to => F.query(col, F.where("section","==",section), F.where("email","==",to)));
+      const offs = queries.map((q, i) => F.onSnapshot(q, s => { got[i] = rows(s); emit(); }, fail));
+      return () => offs.forEach(o => o());
+    },
+    students: cb => F.onSnapshot(F.collection(db, "users"), s => cb(rows(s)), fail),
+    add: p => F.addDoc(F.collection(db, "posts"), {...p, at: Date.now()}),
+    del: p => F.deleteDoc(F.doc(db, "posts", p.id)),
+    setPaid: s => F.updateDoc(F.doc(db, "users", s.id), {paid: !s.paid}),
+    out: () => U.signOut(auth)
+  };
+  let registering = false, off;
+  $("login").onclick = run(() => U.signInWithEmailAndPassword(auth, $("email").value, $("pass").value));
+  $("register").onclick = run(async () => {
+    const name = $("name").value.trim();
+    if (!name) throw new Error("Type your full name first.");
+    registering = true;
+    const {user} = await U.createUserWithEmailAndPassword(auth, $("email").value, $("pass").value);
+    await F.setDoc(F.doc(db, "users", user.uid), {name, email: user.email, paid: false});
+    location.reload();
+  });
+  U.onAuthStateChanged(auth, run_user);
+  async function run_user(user) {
+    stop(); off?.();
+    $("auth").hidden = !!user; $("app").hidden = true;
+    if (!user || registering) return;
+    isAdmin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists();
+    off = F.onSnapshot(F.doc(db, "users", user.uid), s => {
+      const before = me?.paid;
+      me = {id: user.uid, name: user.email, ...s.data(), email: user.email};
+      if ($("app").hidden || before !== me.paid) start();
+    }, fail);
+  }
+})();
+</script>
+</body>
+</html>
